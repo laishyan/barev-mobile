@@ -14,7 +14,7 @@ Open http://127.0.0.1:4173/. The root starts on the landing page. The app fills 
 
 ## Current demo
 
-Shareable demo: https://laishyan.github.io/barev-mobile/
+[Open the latest Barev demo](https://laishyan.github.io/barev-mobile/?v=cafe-branches) · [Try the new three-turn café](https://laishyan.github.io/barev-mobile/?v=cafe-branches#conversation?topic=cafe)
 
 This revision implements the confirmed meeting changes and room-preview navigation.
 
@@ -24,8 +24,8 @@ This revision implements the confirmed meeting changes and room-preview navigati
 - All users are learners. Native-speaker roles, voice/video identity verification, and the ten-second speaking check are removed.
 - The teenage girl artwork remains by confirmed demo scope. Age and sex do not change artwork yet. The companion can use the learner’s name or a separate name, editable in Settings.
 - Navigation: Map, Create, Barev, Profile. AI Studio is removed. Old #studio links show Settings for compatibility. Settings holds response style, voice preference, playback speed, Armenian variety, companion name and gentle motion.
-- Map: the illustrated country, cultural explorers and Yerevan city journey remain. Airport, Café, Shopping and Travel markers open two-turn scenario conversations. Cascade also opens the Café conversation.
-- Conversations: authored Armenian opening line, transliteration/translation, a helpful phrase, written or spoken-aloud practice and a prepared fuller-sentence example. Suggestions are scripted, not an analysis of the user’s text. Self-marking both turns unlocks the matching topic room and awards 30 coins once per topic.
+- Map: explore the illustrated Armenia and Yerevan maps. The Airport, Café, Shopping, and Travel markers open practice conversations. Cascade opens the café chat.
+- Conversations: the café has three turns with drink-specific follow-up questions, wording tips, recording, and playback. Browser transcription is optional. The other topics have two typed turns. Finishing a conversation unlocks its room and awards 30 coins once per topic.
 - Rooms: clicking any card opens its room preview with the AI host and sample people. Participation starts locked until the corresponding topic has been completed. Locked previews offer an explicit practice button and disable chat, microphone and hand controls; direct room URLs use the same participation gate. Unlocked rooms have local chat and UI microphone/hand controls. No live connections or microphone capture. Completion is not a real passing score; criteria and participant limits are future decisions.
 - Create: one text-to-video concept, with editable prompts or up to 2,000 characters of supplied text. Every prompt opens the existing prepared 20-second video. A separate Armenian/Latin subtitle design preview rotates the title and character labels; it is explicitly not a dialogue transcript or synchronized captions. Real generation, transcription and verified subtitle timing await API selection.
 - Profile: phrase pocket, comfort-zone panel and screen-time/less-scrolling section removed. Goals, sample passport/streak/activity and Settings remain.
