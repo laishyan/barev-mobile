@@ -145,13 +145,9 @@
 .chat-voice-preview .chat-outline-action {
   margin-top: 8px;
 }
-.chat-transcription {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.chat-transcription-note {
+  margin: 4px 3px 0;
   color: #486353;
-  font-size: 11px;
-}
-.chat-transcription input {
-  accent-color: #4d8069;
+  font-size: 10px;
+  line-height: 1.35;
 }

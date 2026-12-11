@@ -4,11 +4,11 @@ import { creator, storyDemo, storyTemplates } from './creator.js';
 import { roomDirectory, voiceRoom } from './rooms.js';
 import { passport, stampInfo } from './passport.js';
 import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js?v=cafe-voice';
-import { cafeOpening, conversation, evaluateCafeTurn, getTopic, hintForConversation, rewards, topics, topicPassed } from './practice.js?v=cafe-branches';
+import { cafeOpening, conversation, evaluateCafeTurn, getTopic, hintForConversation, rewards, topics, topicPassed } from './practice.js?v=cafe-auto-transcription';
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
-import { canRecordSpeech, canTranscribeSpeech, recordSpeech } from './speech-demo.js';
+import { canRecordSpeech, canTranscribeSpeech, recordSpeech } from './speech-demo.js?v=cafe-auto-transcription';
 
 const container = document.querySelector('#screen-container');
 const nav = document.querySelector('.bottom-nav');
@@ -37,7 +37,7 @@ const state = {
   completedTopics:Array.isArray(saved.completedTopics)?saved.completedTopics.filter(id=>topics.some(t=>t.id===id)):[],
   topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false,
   cafeOrderKind:null, chatTipOpen:null,
-  speechEnabled:canRecordSpeech(), transcriptionAvailable:canTranscribeSpeech(), transcribeSpeech:false,
+  speechEnabled:canRecordSpeech(), transcriptionAvailable:canTranscribeSpeech(),
   speechStatus:'idle', speechResult:null, speechError:'',
   wallet: readWallet(), dailyChallengeOpen: false, inviteOpen: false,
   cafeStep:'listen', cafeAnswer:null, cafePracticed:false, cafeNewReward:false,
@@ -236,7 +236,6 @@ async function beginSpeech() {
   state.speechStatus='requesting'; state.speechError=''; state.speechResult=null; render();
   try {
     const recorder=await recordSpeech({
-      transcribe: state.transcribeSpeech,
       onLimit: finishSpeech,
       signal: controller.signal,
     });
@@ -257,10 +256,9 @@ async function finishSpeech() {
   if(state.speechStatus!=='recording' || !speechRecorder) return;
   const { signal } = speechAbort;
   const recorder=speechRecorder;
-  const transcriptionRequested = state.transcribeSpeech;
   state.speechStatus='analyzing'; state.speechError=''; render();
   try {
-    const { audio, transcript } = await recorder.stop();
+    const { audio, transcript, transcriptionRequested } = await recorder.stop();
     if(signal.aborted) return;
     if(!audio.size) throw new Error('No audio was captured. Try speaking for a moment before stopping.');
     state.speechResult={audioUrl:URL.createObjectURL(audio),transcript,transcriptionRequested};
@@ -419,7 +417,7 @@ document.addEventListener('click', event => {
       clearSpeech(); render();
       container.querySelector('[data-action="speech-start"]')?.focus({preventScroll:true});
       break;
-    case 'chat-info': notice('About this practice', 'The café has prepared replies for coffee, tea, water and juice. Its wording tips cover a few expressions. You can record and replay your answer. If you turn on transcription, your browser may send audio to its speech service.'); break;
+    case 'chat-info': notice('About this practice', 'The café has prepared replies for coffee, tea, water and juice. You can record and replay your answer. When transcription is supported, your browser may send the recording to its speech service to turn your Armenian reply into text.'); break;
     case 'topic-audio': speak(button.dataset.speechText || getTopic(state.topic).steps[state.conversationStep][0]); break;
     case 'use-topic-phrase': state.conversationDraft=hintForConversation(state); render(); container.querySelector('#conversation-answer')?.focus(); break;
     case 'tip-toggle': {
@@ -569,7 +567,6 @@ container.addEventListener('submit',event=>{
 });
 container.addEventListener('change',event=>{
   if(event.target.id==='signup-sex') state.registration.sex=event.target.value;
-  if(event.target.id==='speech-transcription') state.transcribeSpeech=event.target.checked;
 });
 window.addEventListener('hashchange',routeFromHash);
 document.addEventListener('keydown',event=>{

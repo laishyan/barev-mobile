@@ -37,16 +37,17 @@ function beginTranscription(track) {
   };
 }
 
-export async function recordSpeech({ transcribe, onLimit, signal }) {
+export async function recordSpeech({ onLimit, signal }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const releaseMicrophone = () => stream.getTracks().forEach(track => track.stop());
+  const transcriptionRequested = canTranscribeSpeech();
   let recorder;
   let recognition;
   try {
     signal.throwIfAborted();
     recorder = new MediaRecorder(stream);
     recorder.start();
-    if (transcribe) {
+    if (transcriptionRequested) {
       try { recognition = beginTranscription(stream.getAudioTracks()[0]); } catch { /* Keep the recording available. */ }
     }
   } catch (error) {
@@ -84,7 +85,7 @@ export async function recordSpeech({ transcribe, onLimit, signal }) {
       stopRecording();
       const audio = await finished;
       if (recordingError) throw recordingError;
-      return { audio, transcript: await transcript || '' };
+      return { audio, transcript: await transcript || '', transcriptionRequested };
     },
   };
 }
