@@ -20,23 +20,27 @@ export const speechSampleForStep = (topic, index) => topic.steps[index][3];
 export const getTopic = id => topics.find(t=>t.id===id)||topics[0];
 export const topicPassed = (state,id) => state.completedTopics.includes(id);
 export function topicTiles(state) {
-  return `<section class="topic-trail"><div class="update-heading"><span>REAL MOMENTS. YOUR ARMENIAN.</span><h2>Where shall we speak?</h2><p>Choose a situation and try a conversation.</p></div><div class="topic-grid">${topics.map(t=>`<button class="button topic-tile ${t.color}" data-topic="${t.id}"><span>${t.symbol}</span><strong>${t.name}</strong><small>${topicPassed(state,t.id)?'Practiced ✓ · room unlocked':t.id==='cafe'?'🎙️ Real speech recognition demo':'2 turns · guided preview'}</small>${icon('arrow',16)}</button>`).join('')}</div></section>`;
+  return `<section class="topic-trail"><div class="update-heading"><span>REAL MOMENTS. YOUR ARMENIAN.</span><h2>Where shall we speak?</h2><p>Choose a situation and try a conversation.</p></div><div class="topic-grid">${topics.map(t=>`<button class="button topic-tile ${t.color}" data-topic="${t.id}"><span>${t.symbol}</span><strong>${t.name}</strong><small>${topicPassed(state,t.id)?'Practiced ✓ · room unlocked':t.id==='cafe'?'Record or type a reply':'2 turns · guided preview'}</small>${icon('arrow',16)}</button>`).join('')}</div></section>`;
 }
-// Chat-first guided practice. Only the café microphone connects to Google ASR;
-// dialogue and Solution Card examples are authored, never claimed to be AI-generated.
+function replyBubble({ text, audioUrl }) {
+  return `<div class="chat-row chat-row-user"><article class="chat-bubble chat-user">
+    <span class="chat-author">You · ${audioUrl?'voice reply':'typed message'}</span>
+    ${audioUrl?`<audio controls preload="metadata" src="${escape(audioUrl)}" aria-label="Play your recorded reply"></audio>`:''}
+    ${text?`<strong lang="hy">${escape(text)}</strong>`:''}
+  </article></div>`;
+}
 function previousExchange(t, index, answer) {
   const line = t.steps[index];
   return `<div class="chat-row chat-row-ai"><span class="chat-face" aria-hidden="true">${t.symbol}</span><article class="chat-bubble chat-ai"><span class="chat-author">${escape(t.role)}</span><strong lang="hy">${line[0]}</strong><small>${escape(line[2])}</small></article></div>
-    <div class="chat-row chat-row-user"><article class="chat-bubble chat-user"><span class="chat-author">You ${answer.method==='voice'?'· recognized speech':'· typed'}</span><strong lang="hy">${escape(answer.text)}</strong></article></div>`;
+    ${replyBubble(answer)}`;
 }
-function practiceSolution(t, index, answer, isVoice=false, comparison=null) {
+function practiceSolution(t, index, voice) {
   const line = t.steps[index];
-  return `<section class="chat-solution ${isVoice?'speech-result':'conversation-feedback'}" tabindex="-1" aria-label="Solution card">
-    <div class="chat-solution-head"><span class="chat-solution-sparkle">✦</span><div><strong>Solution Card</strong><small>${isVoice?'Google ASR · recognized words':'Guided example · not AI grading'}</small></div></div>
-    ${isVoice?`<p class="chat-solution-verdict">${escape(comparison?.title||'Here is what was recognized.')}</p><p class="chat-solution-detail">${escape(comparison?.detail||'')}</p>`:''}
+  return `<section class="chat-solution ${voice?'speech-result':'conversation-feedback'}" tabindex="-1" aria-label="Solution card">
+    <div class="chat-solution-head"><span class="chat-solution-sparkle">✦</span><div><strong>Solution Card</strong><small>Guided example</small></div></div>
+    ${voice?.transcriptionRequested?`<p class="chat-solution-detail">${voice.transcript?'Your browser’s transcript appears above.':'Transcription was unavailable. You can replay your voice reply above.'}</p>`:''}
     <div class="chat-solution-suggestion"><span>TRY THIS EXPRESSION</span><strong lang="hy">${line[6]}</strong><small>${escape(line[8])}</small></div>
-    <p class="chat-solution-limits">${isVoice?'A matching transcript checks words only—not pronunciation, intonation, fluency or grammar.':'This suggestion is the same prepared example for every learner response.'}</p>
-    <div class="chat-solution-actions">${isVoice?`<button class="button chat-outline-action" data-action="speech-clear">↻ Try again</button>`:''}<button class="button chat-primary-action" data-action="${isVoice?'speech-next':'conversation-next'}">${index===0?'Continue chat →':'Finish practice ✓'}</button></div>
+    <div class="chat-solution-actions">${voice?`<button class="button chat-outline-action" data-action="speech-clear">↻ Record again</button>`:''}<button class="button chat-primary-action" data-action="${voice?'speech-next':'conversation-next'}">${index===0?'Continue chat →':'Finish practice ✓'}</button></div>
   </section>`;
 }
 export function conversation(state) {
@@ -45,8 +49,7 @@ export function conversation(state) {
   const step=t.steps[idx];
   const answered=state.speechResult || state.conversationFeedback;
   const history=state.conversationHistory||[];
-  const isVoice=Boolean(state.speechResult);
-  const response=isVoice?state.speechResult.transcript:state.conversationDraft;
+  const voice=state.speechResult;
   const busy=['requesting','analyzing'].includes(state.speechStatus);
   const recording=state.speechStatus==='recording';
   const voiceEnabled=t.id==='cafe' && state.speechEnabled;
@@ -61,10 +64,10 @@ export function conversation(state) {
       ${state.conversationDone?completion:`
       <div class="chat-day-line">${idx===0?'Conversation started':'Next turn'} · ${escape(t.place)}</div>
       <div class="chat-row chat-row-ai"><span class="chat-face" aria-hidden="true">${t.symbol}</span><article class="chat-bubble chat-ai"><span class="chat-author">${escape(t.role)} · guided conversation</span><strong lang="hy">${step[0]}</strong><span class="chat-transliteration">${escape(step[1])}</span><small>${escape(step[2])}</small><button class="button chat-listen" data-action="topic-audio" aria-label="Hear the Armenian phrase">${icon('speaker',15)} Listen</button></article></div>
-      ${answered?`<div class="chat-row chat-row-user"><article class="chat-bubble chat-user"><span class="chat-author">You · ${isVoice?'Google recognized':'typed message'}</span><strong lang="hy">${escape(response)}</strong></article></div>${practiceSolution(t,idx,response,isVoice,state.speechResult?.comparison)}`:''}
+      ${answered?`${replyBubble({text:voice?voice.transcript:state.conversationDraft,audioUrl:voice?.audioUrl})}${practiceSolution(t,idx,voice)}`:''}
       ${state.speechError?`<div class="chat-inline-error" role="alert">${escape(state.speechError)}<button class="button" data-action="speech-clear">Try again</button></div>`:''}
       ${recording?'<p class="chat-activity" role="status"><span class="chat-live-dot"></span> Recording… tap the microphone again to stop (max 15 seconds).</p>':''}
-      ${busy?`<p class="chat-activity" role="status"><span class="chat-live-dot"></span> ${state.speechStatus==='requesting'?'Connecting to your microphone…':'Recognizing Armenian speech…'}</p>`:''}
+      ${busy?`<p class="chat-activity" role="status"><span class="chat-live-dot"></span> ${state.speechStatus==='requesting'?'Connecting to your microphone…':'Preparing your voice reply…'}</p>`:''}
       `}
     </div>
     ${!state.conversationDone&&!answered?`<div class="chat-composer">
@@ -73,7 +76,8 @@ export function conversation(state) {
         ${voiceEnabled?`<button class="button chat-microphone ${recording?'recording':''}" type="button" data-action="${recording?'speech-stop':'speech-start'}" ${busy?'disabled':''} aria-label="${recording?'Stop recording':'Start speaking in Armenian'}" title="${recording?'Stop recording':'Speak Armenian'}">${recording?'■':icon('mic',22)}</button>`:''}
         <form class="conversation-form chat-form"><label class="chat-visually-hidden" for="conversation-answer">Type an Armenian message</label><textarea id="conversation-answer" rows="1" maxlength="240" placeholder="${answered?'Continue to the next turn…':'Or type in Armenian…'}" ${answered||busy||recording?'disabled':''} required>${answered?'':escape(state.conversationDraft)}</textarea><button class="button chat-send" type="submit" aria-label="Send typed message" ${answered||busy||recording?'disabled':''}>${icon('arrow',20)}</button></form>
       </div>
-      <p class="chat-composer-note">${answered?'Use the Solution Card above to continue.':recording?'Recording your answer now…':voiceEnabled?'Tap 🎙 to speak · or type your reply':'Type your reply in Armenian'} <button class="button chat-info" data-action="chat-info" aria-label="How this demo works">ⓘ</button></p>
+      <p class="chat-composer-note">${recording?'Recording your answer now…':voiceEnabled?'Record or type your reply':t.id==='cafe'?'Microphone unavailable here. You can type your reply.':'Type your reply in Armenian'} <button class="button chat-info" data-action="chat-info" aria-label="How this demo works">ⓘ</button></p>
+      ${voiceEnabled&&state.transcriptionAvailable?`<label class="chat-transcription"><input id="speech-transcription" type="checkbox" ${state.transcribeSpeech?'checked':''} ${busy||recording?'disabled':''}> Try Armenian transcription using your browser’s speech service</label>`:''}
     </div>`:''}
   </div>`;
 }

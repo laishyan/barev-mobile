@@ -3,14 +3,14 @@ import { places, placeSheet } from './journey.js';
 import { creator, storyDemo, storyTemplates } from './creator.js';
 import { roomDirectory, voiceRoom } from './rooms.js';
 import { passport, stampInfo } from './passport.js';
-import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js';
-import { conversation, rewards, topics, getTopic, topicPassed } from './practice.js';
+import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js?v=cafe-voice';
+import { conversation, rewards, topics, getTopic, topicPassed } from './practice.js?v=cafe-voice';
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
+import { canRecordSpeech, canTranscribeSpeech, recordSpeech } from './speech-demo.js';
 
 const container = document.querySelector('#screen-container');
-const speechApiBase = (window.BAREV_ASR_API_BASE || '').replace(/\/$/, '');
 const nav = document.querySelector('.bottom-nav');
 const dialog = document.querySelector('#notice');
 const defaultPrompt = storyTemplates[0].prompt;
@@ -35,7 +35,9 @@ const state = {
   personalGoal:typeof saved.personalGoal==='string'?saved.personalGoal.slice(0,120):'',
   voiceStyle:saved.voiceStyle==='bright'?'bright':'gentle', voiceRate:saved.voiceRate===.8?.8:1,
   completedTopics:Array.isArray(saved.completedTopics)?saved.completedTopics.filter(id=>topics.some(t=>t.id===id)):[],
-  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false, speechEnabled:Boolean(speechApiBase), speechStatus:'idle', speechResult:null, speechError:'',
+  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false,
+  speechEnabled:canRecordSpeech(), transcriptionAvailable:canTranscribeSpeech(), transcribeSpeech:false,
+  speechStatus:'idle', speechResult:null, speechError:'',
   wallet: readWallet(), dailyChallengeOpen: false, inviteOpen: false,
   cafeStep:'listen', cafeAnswer:null, cafePracticed:false, cafeNewReward:false,
   muted: true, hand: false, activeQuest: null,
@@ -52,9 +54,7 @@ let selectedPlace = null;
 let expandedPlace = false;
 let playStoryOnOpen = false;
 let speechRecorder = null;
-let speechSession = 0;
 let speechAbort = null;
-let speechDemo = null;
 function changeWallet(message,focusSelector) {
   saveWallet(state.wallet); render();
   if(focusSelector) container.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -188,7 +188,7 @@ function routeFromHash() {
   const [route, query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query || '');
   const next = route==='studio'?'settings':Object.hasOwn(views, route) ? route : 'welcome';
-  if(current==='conversation' && next!=='conversation') clearSpeech();
+  if(current==='conversation' && next!=='conversation') clearConversationAudio();
   if(next==='conversation') {
     const id=getTopic(params.get('topic')).id;
     if(id!==state.topic||current!=='conversation') resetConversation(id);
@@ -204,7 +204,7 @@ function routeFromHash() {
   if (current === 'quests' && params.has('place')) openPlace(params.get('place'), params.get('expanded') === '1');
 }
 function resetConversation(id) {
-  clearSpeech();
+  clearConversationAudio();
   state.topic=getTopic(id).id; state.conversationStep=0; state.conversationDraft=''; state.conversationFeedback=false; state.conversationHistory=[]; state.conversationDone=false; state.conversationReward=false;
 }
 function openConversation(id) {
@@ -212,62 +212,69 @@ function openConversation(id) {
   if(current==='conversation' && location.hash===`#conversation?topic=${state.topic}`) render(true);
   else go(`conversation?topic=${state.topic}`);
 }
-// Only the café exercise uses real Google ASR. All other dialogue remains authored.
 function clearSpeech() {
-  speechSession++;
   speechAbort?.abort(); speechAbort = null;
-  if(speechRecorder) { speechRecorder.cancel(); speechRecorder = null; }
+  speechRecorder = null;
+  if(state.speechResult) URL.revokeObjectURL(state.speechResult.audioUrl);
   state.speechStatus='idle'; state.speechResult=null; state.speechError='';
+}
+function clearConversationAudio() {
+  clearSpeech();
+  for(const reply of state.conversationHistory) {
+    if(reply.audioUrl) URL.revokeObjectURL(reply.audioUrl);
+  }
+  state.conversationHistory=[];
 }
 async function beginSpeech() {
   if(!state.speechEnabled || current!=='conversation' || state.topic!=='cafe' || state.speechStatus!=='idle') return;
-  const session=++speechSession;
+  const controller = new AbortController();
+  speechAbort = controller;
   state.speechStatus='requesting'; state.speechError=''; state.speechResult=null; render();
   try {
-    speechDemo ??= await import('./speech-demo.js').catch(() => {
-      throw new Error('Voice practice is unavailable. You can still type your answer.');
+    const recorder=await recordSpeech({
+      transcribe: state.transcribeSpeech,
+      onLimit: finishSpeech,
+      signal: controller.signal,
     });
-    if(speechSession!==session) return;
-    const recorder=await speechDemo.recordSpeech(()=>finishSpeech());
-    if(speechSession!==session || current!=='conversation') { await recorder.cancel(); return; }
+    if(controller.signal.aborted) return;
     speechRecorder=recorder; state.speechStatus='recording'; render();
+    container.querySelector('[data-action="speech-stop"]')?.focus({preventScroll:true});
   } catch(err) {
-    if(speechSession!==session) return;
+    if(controller.signal.aborted) return;
+    speechAbort = null;
     state.speechStatus='idle';
-    state.speechError=err.name==='NotAllowedError'?'Microphone permission was denied. Allow the microphone in your browser and try again.':err.message;
+    state.speechError=err.name==='NotAllowedError'
+      ? 'Allow microphone access in your browser to record, or type your reply.'
+      : 'A microphone could not be opened. Check your device or type your reply.';
     render();
   }
 }
 async function finishSpeech() {
   if(state.speechStatus!=='recording' || !speechRecorder) return;
-  const session=speechSession;
-  const recorder=speechRecorder; speechRecorder=null;
+  const { signal } = speechAbort;
+  const recorder=speechRecorder;
+  const transcriptionRequested = state.transcribeSpeech;
   state.speechStatus='analyzing'; state.speechError=''; render();
   try {
-    const recording=await recorder.stop();
-    if(!recording) throw new Error('No audio was captured.');
-    if(speechSession!==session) return;
-    const controller=new AbortController(); speechAbort=controller;
-    const response=await fetch(`${speechApiBase}/api/asr`,{method:'POST',body:recording,headers:{'Content-Type':'audio/wav'},signal:controller.signal});
-    const contentType=response.headers.get('content-type')||'';
-    const data=contentType.includes('application/json')?await response.json():null;
-    if(!response.ok) throw new Error(data?.error||`Speech recognition is unavailable (HTTP ${response.status}). The AI backend may not be running.`);
-    if(!data?.transcript) throw new Error('Google did not recognize clear Armenian speech. Please try again in a quiet place.');
-    if(speechSession!==session) return;
-    const sample=getTopic(state.topic).steps[state.conversationStep][3];
-    state.speechResult={transcript:data.transcript,comparison:speechDemo.compareRecognition(data.transcript,sample)};
+    const { audio, transcript } = await recorder.stop();
+    if(signal.aborted) return;
+    if(!audio.size) throw new Error('No audio was captured. Try speaking for a moment before stopping.');
+    state.speechResult={audioUrl:URL.createObjectURL(audio),transcript,transcriptionRequested};
     state.speechStatus='idle'; render();
     container.querySelector('.speech-result')?.focus({preventScroll:true});
   } catch(err) {
-    if(speechSession!==session || err.name==='AbortError') return;
+    if(signal.aborted) return;
     state.speechStatus='idle';
-    state.speechError=err.message||'The recording could not be transcribed. Please try again.';
+    state.speechError=err.message||'Your recording could not be saved. Please try again.';
     render();
-  } finally { if(speechSession===session) speechAbort=null; }
+  } finally {
+    if(!signal.aborted) { speechAbort=null; speechRecorder=null; }
+  }
 }
 function advanceSpeechDemo() {
   if(!state.speechResult || state.topic!=='cafe') return;
-  state.conversationHistory.push({text:state.speechResult.transcript,method:'voice'});
+  state.conversationHistory.push({text:state.speechResult.transcript,audioUrl:state.speechResult.audioUrl});
+  state.speechResult=null;
   if(state.conversationStep===0) {
     state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false;
     clearSpeech(); render(true);
@@ -304,7 +311,12 @@ function speak(text, rate = state.voiceRate) {
   speechSynthesis.speak(utterance);
 }
 
-window.addEventListener('pagehide', clearSpeech);
+window.addEventListener('pagehide', () => {
+  if(current==='conversation') resetConversation(state.topic);
+});
+window.addEventListener('pageshow', event => {
+  if(event.persisted && current==='conversation') render(true);
+});
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -389,14 +401,17 @@ document.addEventListener('click', event => {
         document.querySelector('#announcement').textContent='Café practice complete.'; break;
     case 'speech-start': beginSpeech(); break;
     case 'speech-stop': finishSpeech(); break;
-    case 'speech-clear': clearSpeech(); render(); break;
+    case 'speech-clear':
+      clearSpeech(); render();
+      container.querySelector('[data-action="speech-start"]')?.focus({preventScroll:true});
+      break;
     case 'speech-next': advanceSpeechDemo(); break;
-    case 'chat-info': notice('About this practice', 'The café microphone uses Google Speech-to-Text when configured. Google recognizes words, not pronunciation or intonation. The café server lines and Solution Cards are prepared examples; this is not a live AI chatbot yet.'); break;
+    case 'chat-info': notice('About this practice', 'Record and play back your answer in this tab. If you turn on transcription, your browser may send audio to its speech service. The café replies and Solution Cards are guided examples.'); break;
     case 'topic-audio': speak(getTopic(state.topic).steps[state.conversationStep][0]); break;
     case 'use-topic-phrase': state.conversationDraft=getTopic(state.topic).steps[state.conversationStep][3]; render(); container.querySelector('#conversation-answer').focus(); break;
     case 'conversation-next':
       if(!state.conversationFeedback) break;
-      state.conversationHistory.push({text:state.conversationDraft,method:'typed'});
+      state.conversationHistory.push({text:state.conversationDraft});
       if(state.conversationStep===0) { clearSpeech(); state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false; render(true); }
       else { clearSpeech(); completeTopic(state.topic); state.conversationDone=true; render(true); }
       break;
@@ -528,7 +543,10 @@ container.addEventListener('submit',event=>{
   state.roomDraft = ''; render();
   container.querySelector('#room-message').focus({preventScroll:true});
 });
-container.addEventListener('change',event=>{ if(event.target.id==='signup-sex') state.registration.sex=event.target.value; });
+container.addEventListener('change',event=>{
+  if(event.target.id==='signup-sex') state.registration.sex=event.target.value;
+  if(event.target.id==='speech-transcription') state.transcribeSpeech=event.target.checked;
+});
 window.addEventListener('hashchange',routeFromHash);
 document.addEventListener('keydown',event=>{
   if (event.key === 'Escape' && current === 'room' && state.roomChatOpen) {

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { recordSpeech } from '../speech-demo.js';
+import { welcome } from '../onboarding.js';
+import { conversation } from '../practice.js';
+import { readWallet } from '../companion.js';
+
+class TestRecorder extends EventTarget {
+  state = 'inactive';
+  mimeType = 'audio/webm';
+
+  start() { this.state = 'recording'; }
+
+  stop() {
+    this.state = 'inactive';
+    queueMicrotask(() => {
+      this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['audio']) }));
+      this.dispatchEvent(new Event('stop'));
+    });
+  }
+}
+
+test('records a playable blob without starting transcription', async () => {
+  let released = false;
+  const track = { stop() { released = true; } };
+  const stream = { getTracks: () => [track] };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => stream },
+  });
+  globalThis.MediaRecorder = TestRecorder;
+  globalThis.window = { SpeechRecognition: class {
+    constructor() { assert.fail('Transcription must be opt-in'); }
+  } };
+  const controller = new AbortController();
+  const recorder = await recordSpeech({
+    transcribe: false, onLimit: () => assert.fail('Unexpected timeout'), signal: controller.signal,
+  });
+  const { audio, transcript } = await recorder.stop();
+  assert.equal(await audio.text(), 'audio');
+  assert.equal(audio.type, 'audio/webm');
+  assert.equal(transcript, '');
+  assert.equal(released, true);
+});
+
+test('releases the microphone if the user leaves during the permission prompt', async () => {
+  let grantPermission;
+  let released = false;
+  const track = { stop() { released = true; } };
+  navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { grantPermission = resolve; });
+  const controller = new AbortController();
+  const recording = recordSpeech({ transcribe: false, onLimit() {}, signal: controller.signal });
+  controller.abort();
+  grantPermission({ getTracks: () => [track] });
+  await assert.rejects(recording, { name: 'AbortError' });
+  assert.equal(released, true);
+});
+
+test('requests Armenian transcription only when enabled and keeps the recording', async () => {
+  const track = { stop() {} };
+  navigator.mediaDevices.getUserMedia = async () => ({
+    getTracks: () => [track],
+    getAudioTracks: () => [track],
+  });
+  window.SpeechRecognition = class {
+    start(source) {
+      assert.equal(this.lang, 'hy-AM');
+      assert.equal(source, track);
+    }
+    stop() {
+      this.onresult({ results: [[{ transcript: 'Մի սուրճ։' }]] });
+      this.onend();
+    }
+    abort() {}
+  };
+  const recorder = await recordSpeech({
+    transcribe: true, onLimit: () => assert.fail('Unexpected timeout'), signal: new AbortController().signal,
+  });
+  const { audio, transcript } = await recorder.stop();
+  assert.equal(transcript, 'Մի սուրճ։');
+  assert.equal(await audio.text(), 'audio');
+});
+
+test('links to the café and preserves playback when transcription is unavailable', () => {
+  const wallet = readWallet();
+  assert.match(welcome({ wallet }), /href="#conversation\?topic=cafe"/);
+  const state = { wallet, topic: 'cafe', conversationStep: 0, speechEnabled: true, speechStatus: 'idle' };
+  const ready = conversation(state);
+  assert.match(ready, /Start speaking in Armenian/);
+  assert.match(ready, /Send typed message/);
+  const voice = conversation({
+    ...state, speechResult: { audioUrl: 'blob:sample', transcript: '', transcriptionRequested: true },
+  });
+  assert.match(voice, /<audio controls[^>]*src="blob:sample"/);
+  assert.match(voice, /Transcription was unavailable/);
+  assert.match(voice, /Continue chat/);
+});

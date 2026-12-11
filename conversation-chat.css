@@ -88,3 +88,19 @@
 .conversation-chat-screen .chat-form{box-sizing:border-box;margin:0!important}
 .conversation-chat-screen .chat-compose-row{height:auto}
 .conversation-chat-screen .chat-composer{box-sizing:border-box}
+.chat-user audio {
+  display: block;
+  width: min(240px, 58vw);
+  height: 42px;
+  margin-top: 4px;
+}
+.chat-transcription {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #486353;
+  font-size: 11px;
+}
+.chat-transcription input {
+  accent-color: #4d8069;
+}
