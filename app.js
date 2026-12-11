@@ -8,9 +8,9 @@ import { conversation, rewards, topics, getTopic, topicPassed } from './practice
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
-import { compareRecognition, recordSpeech } from './speech-demo.js';
 
 const container = document.querySelector('#screen-container');
+const speechApiBase = (window.BAREV_ASR_API_BASE || '').replace(/\/$/, '');
 const nav = document.querySelector('.bottom-nav');
 const dialog = document.querySelector('#notice');
 const defaultPrompt = storyTemplates[0].prompt;
@@ -35,7 +35,7 @@ const state = {
   personalGoal:typeof saved.personalGoal==='string'?saved.personalGoal.slice(0,120):'',
   voiceStyle:saved.voiceStyle==='bright'?'bright':'gentle', voiceRate:saved.voiceRate===.8?.8:1,
   completedTopics:Array.isArray(saved.completedTopics)?saved.completedTopics.filter(id=>topics.some(t=>t.id===id)):[],
-  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false, speechStatus:'idle', speechResult:null, speechError:'',
+  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false, speechEnabled:Boolean(speechApiBase), speechStatus:'idle', speechResult:null, speechError:'',
   wallet: readWallet(), dailyChallengeOpen: false, inviteOpen: false,
   cafeStep:'listen', cafeAnswer:null, cafePracticed:false, cafeNewReward:false,
   muted: true, hand: false, activeQuest: null,
@@ -54,6 +54,7 @@ let playStoryOnOpen = false;
 let speechRecorder = null;
 let speechSession = 0;
 let speechAbort = null;
+let speechDemo = null;
 function changeWallet(message,focusSelector) {
   saveWallet(state.wallet); render();
   if(focusSelector) container.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -219,15 +220,15 @@ function clearSpeech() {
   state.speechStatus='idle'; state.speechResult=null; state.speechError='';
 }
 async function beginSpeech() {
-  if(current!=='conversation' || state.topic!=='cafe' || state.speechStatus!=='idle') return;
-  if(location.hostname.endsWith('github.io') && !window.BAREV_ASR_API_BASE) {
-    state.speechError='The GitHub Pages preview is static. This microphone demo needs a connected Node backend. You can run the project locally or configure a deployed API URL.';
-    render(); return;
-  }
+  if(!state.speechEnabled || current!=='conversation' || state.topic!=='cafe' || state.speechStatus!=='idle') return;
   const session=++speechSession;
   state.speechStatus='requesting'; state.speechError=''; state.speechResult=null; render();
   try {
-    const recorder=await recordSpeech(()=>finishSpeech());
+    speechDemo ??= await import('./speech-demo.js').catch(() => {
+      throw new Error('Voice practice is unavailable. You can still type your answer.');
+    });
+    if(speechSession!==session) return;
+    const recorder=await speechDemo.recordSpeech(()=>finishSpeech());
     if(speechSession!==session || current!=='conversation') { await recorder.cancel(); return; }
     speechRecorder=recorder; state.speechStatus='recording'; render();
   } catch(err) {
@@ -247,15 +248,14 @@ async function finishSpeech() {
     if(!recording) throw new Error('No audio was captured.');
     if(speechSession!==session) return;
     const controller=new AbortController(); speechAbort=controller;
-    const apiBase=(window.BAREV_ASR_API_BASE || '').replace(/\/$/,'');
-    const response=await fetch(`${apiBase}/api/asr`,{method:'POST',body:recording,headers:{'Content-Type':'audio/wav'},signal:controller.signal});
+    const response=await fetch(`${speechApiBase}/api/asr`,{method:'POST',body:recording,headers:{'Content-Type':'audio/wav'},signal:controller.signal});
     const contentType=response.headers.get('content-type')||'';
     const data=contentType.includes('application/json')?await response.json():null;
     if(!response.ok) throw new Error(data?.error||`Speech recognition is unavailable (HTTP ${response.status}). The AI backend may not be running.`);
     if(!data?.transcript) throw new Error('Google did not recognize clear Armenian speech. Please try again in a quiet place.');
     if(speechSession!==session) return;
     const sample=getTopic(state.topic).steps[state.conversationStep][3];
-    state.speechResult={transcript:data.transcript,comparison:compareRecognition(data.transcript,sample)};
+    state.speechResult={transcript:data.transcript,comparison:speechDemo.compareRecognition(data.transcript,sample)};
     state.speechStatus='idle'; render();
     container.querySelector('.speech-result')?.focus({preventScroll:true});
   } catch(err) {
