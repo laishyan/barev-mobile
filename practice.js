@@ -16,14 +16,65 @@ export const topics = [
     ['Ո՞ւր կուզենաս գնալ։','Ur kuzenas gnal?','Where would you like to go?','Սևան։','Sevan.','Sevan.','Կուզենամ գնալ Սևան։','Kuzenam gnal Sevan.','I would like to go to Sevan.'],
     ['Ե՞րբ գնանք։','Yerb gnank?','When shall we go?','Վաղը։','Vaghə.','Tomorrow.','Եկեք վաղը գնանք։','Yekek vaghə gnank.','Let’s go tomorrow.']]}
 ];
+export const speechSampleForStep = (topic, index) => topic.steps[index][3];
 export const getTopic = id => topics.find(t=>t.id===id)||topics[0];
 export const topicPassed = (state,id) => state.completedTopics.includes(id);
 export function topicTiles(state) {
-  return `<section class="topic-trail"><div class="update-heading"><span>REAL MOMENTS. YOUR ARMENIAN.</span><h2>Where shall we speak?</h2><p>Choose a situation and try a conversation.</p></div><div class="topic-grid">${topics.map(t=>`<button class="button topic-tile ${t.color}" data-topic="${t.id}"><span>${t.symbol}</span><strong>${t.name}</strong><small>${topicPassed(state,t.id)?'Practiced ✓ · room unlocked':'2 turns · guided demo'}</small>${icon('arrow',16)}</button>`).join('')}</div></section>`;
+  return `<section class="topic-trail"><div class="update-heading"><span>REAL MOMENTS. YOUR ARMENIAN.</span><h2>Where shall we speak?</h2><p>Choose a situation and try a conversation.</p></div><div class="topic-grid">${topics.map(t=>`<button class="button topic-tile ${t.color}" data-topic="${t.id}"><span>${t.symbol}</span><strong>${t.name}</strong><small>${topicPassed(state,t.id)?'Practiced ✓ · room unlocked':t.id==='cafe'?'🎙️ Real speech recognition demo':'2 turns · guided preview'}</small>${icon('arrow',16)}</button>`).join('')}</div></section>`;
+}
+// Chat-first guided practice. Only the café microphone connects to Google ASR;
+// dialogue and Solution Card examples are authored, never claimed to be AI-generated.
+function previousExchange(t, index, answer) {
+  const line = t.steps[index];
+  return `<div class="chat-row chat-row-ai"><span class="chat-face" aria-hidden="true">${t.symbol}</span><article class="chat-bubble chat-ai"><span class="chat-author">${escape(t.role)}</span><strong lang="hy">${line[0]}</strong><small>${escape(line[2])}</small></article></div>
+    <div class="chat-row chat-row-user"><article class="chat-bubble chat-user"><span class="chat-author">You ${answer.method==='voice'?'· recognized speech':'· typed'}</span><strong lang="hy">${escape(answer.text)}</strong></article></div>`;
+}
+function practiceSolution(t, index, answer, isVoice=false, comparison=null) {
+  const line = t.steps[index];
+  return `<section class="chat-solution ${isVoice?'speech-result':'conversation-feedback'}" tabindex="-1" aria-label="Solution card">
+    <div class="chat-solution-head"><span class="chat-solution-sparkle">✦</span><div><strong>Solution Card</strong><small>${isVoice?'Google ASR · recognized words':'Guided example · not AI grading'}</small></div></div>
+    ${isVoice?`<p class="chat-solution-verdict">${escape(comparison?.title||'Here is what was recognized.')}</p><p class="chat-solution-detail">${escape(comparison?.detail||'')}</p>`:''}
+    <div class="chat-solution-suggestion"><span>TRY THIS EXPRESSION</span><strong lang="hy">${line[6]}</strong><small>${escape(line[8])}</small></div>
+    <p class="chat-solution-limits">${isVoice?'A matching transcript checks words only—not pronunciation, intonation, fluency or grammar.':'This suggestion is the same prepared example for every learner response.'}</p>
+    <div class="chat-solution-actions">${isVoice?`<button class="button chat-outline-action" data-action="speech-clear">↻ Try again</button>`:''}<button class="button chat-primary-action" data-action="${isVoice?'speech-next':'conversation-next'}">${index===0?'Continue chat →':'Finish practice ✓'}</button></div>
+  </section>`;
 }
 export function conversation(state) {
-  const t=getTopic(state.topic),step=t.steps[state.conversationStep],done=state.conversationDone;
-  return `<div class="screen conversation-screen"><header class="conversation-top"><button class="button floating-back" data-route="quests" aria-label="Back to map">←</button><span>${t.symbol} ${t.name}</span><button class="button floating-back" data-route="settings" aria-label="Conversation settings">${icon('speaker')}</button></header><div class="conversation-guide"><div>${companionArt(state.wallet)}</div><span>${escape(partnerName(state.wallet))} as your ${t.role.toLowerCase()}</span></div><h1 tabindex="-1">${done?'A little more <em>confident.</em>':'Let’s try <em>a real moment.</em>'}</h1><p class="practice-disclosure">Scripted conversation preview · no AI analysis or microphone capture</p>${done?`<section class="practice-card practice-complete"><span class="completion-sun">☀️</span><h2>You kept it going!</h2><p>You practiced two turns in Armenian. Your ${t.name.toLowerCase()} room is now open in this demo.</p><strong>🪙 ${state.conversationReward?'+30 coins':'Lesson reward already collected'}</strong><button class="button update-primary" data-topic-room="${t.id}">Meet others in this topic ${icon('arrow')}</button><button class="button update-secondary" data-route="quests">Back to the adventure</button><small>Self-marked completion for the demo. Real passing criteria are still to be decided.</small></section>`:`<div class="conversation-progress">Turn ${state.conversationStep+1} of 2 <span>${state.conversationStep?'● ●':'● ○'}</span></div><section class="practice-card ai-turn"><span>${t.role.toUpperCase()} · SAMPLE LINE</span><h2 lang="hy">${step[0]}</h2><p>${step[1]}</p><p>${step[2]}</p><button class="button update-secondary" data-action="topic-audio">${icon('speaker',17)} Hear the line</button></section><section class="practice-card response-card"><h2>Your turn</h2><p>Say your response aloud or write it below.</p><div class="helpful-phrase"><strong lang="hy">${step[3]}</strong><span>${step[4]}</span><small>${step[5]}</small><button class="button update-secondary" data-action="use-topic-phrase">Use this phrase</button></div><form class="conversation-form"><label for="conversation-answer">Your Armenian response</label><textarea id="conversation-answer" maxlength="240" required placeholder="Try a little Armenian…">${escape(state.conversationDraft)}</textarea><button class="button update-primary" type="submit">See a sample suggestion ${icon('sparkle',18)}</button></form></section>${state.conversationFeedback?`<section class="practice-card conversation-feedback" tabindex="-1"><span>A FRIENDLY SUGGESTION · PREPARED EXAMPLE</span><h2>Try a fuller sentence.</h2><p>This example adds context${state.conversationStep===0?' and a natural request':''}. Compare it with what you said, then try it aloud.</p><strong lang="hy">${step[6]}</strong><p>${step[7]}</p><p>${step[8]}</p><button class="button update-primary" data-action="conversation-next">${state.conversationStep===0?'I tried it · continue':'I practiced · finish this topic'} ${icon('arrow',18)}</button><small>This suggestion is scripted and does not assess your answer.</small></section>`:''}`}</div>`;
+  const t=getTopic(state.topic);
+  const idx=state.conversationStep;
+  const step=t.steps[idx];
+  const answered=state.speechResult || state.conversationFeedback;
+  const history=state.conversationHistory||[];
+  const isVoice=Boolean(state.speechResult);
+  const response=isVoice?state.speechResult.transcript:state.conversationDraft;
+  const busy=['requesting','analyzing'].includes(state.speechStatus);
+  const recording=state.speechStatus==='recording';
+  const transcript=history.map((item,i)=>previousExchange(t,i,item)).join('');
+  const completion=`<section class="chat-finish" tabindex="-1"><span>🌿</span><h2>You kept the conversation going!</h2><p>You practiced two turns in Armenian. This demo does not score your pronunciation or conversation skills.</p><strong>${state.conversationReward?'🪙 +30 coins earned':'✓ Practice complete'}</strong><button class="button chat-primary-action" data-topic-room="${t.id}">Explore the ${escape(t.name)} room →</button><button class="button chat-outline-action" data-route="quests">Back to the map</button></section>`;
+  return `<div class="screen conversation-screen conversation-chat-screen">
+    <header class="conversation-top chat-top"><button class="button floating-back" data-route="quests" aria-label="Back to map">←</button><div class="chat-top-center"><strong>${t.symbol} ${escape(t.name)}</strong><small>Everyday Armenian · Level 1</small></div><button class="button floating-back" data-route="settings" aria-label="Conversation settings">${icon('speaker')}</button></header>
+    <div class="chat-partner-bar"><div class="chat-partner-art">${companionArt(state.wallet)}</div><div class="chat-partner-copy"><h1 tabindex="-1">Practice with ${escape(partnerName(state.wallet))}</h1><span>Playing your ${escape(t.role.toLowerCase())}</span></div><span class="chat-turn-pill">${state.conversationDone?'Done':`${idx+1} / 2`}</span></div>
+    <div class="chat-stage-indicator"><span>01 · Listen</span><span class="current">02 · Speak</span><span>03 · Improve</span></div>
+    <div class="chat-thread" id="chat-thread" role="log" aria-label="Conversation messages">
+      ${transcript}
+      ${state.conversationDone?completion:`
+      <div class="chat-day-line">${idx===0?'Conversation started':'Next turn'} · ${escape(t.place)}</div>
+      <div class="chat-row chat-row-ai"><span class="chat-face" aria-hidden="true">${t.symbol}</span><article class="chat-bubble chat-ai"><span class="chat-author">${escape(t.role)} · guided conversation</span><strong lang="hy">${step[0]}</strong><span class="chat-transliteration">${escape(step[1])}</span><small>${escape(step[2])}</small><button class="button chat-listen" data-action="topic-audio" aria-label="Hear the Armenian phrase">${icon('speaker',15)} Listen</button></article></div>
+      ${answered?`<div class="chat-row chat-row-user"><article class="chat-bubble chat-user"><span class="chat-author">You · ${isVoice?'Google recognized':'typed message'}</span><strong lang="hy">${escape(response)}</strong></article></div>${practiceSolution(t,idx,response,isVoice,state.speechResult?.comparison)}`:''}
+      ${state.speechError?`<div class="chat-inline-error" role="alert">${escape(state.speechError)}<button class="button" data-action="speech-clear">Try again</button></div>`:''}
+      ${recording?'<p class="chat-activity" role="status"><span class="chat-live-dot"></span> Recording… tap the microphone again to stop (max 15 seconds).</p>':''}
+      ${busy?`<p class="chat-activity" role="status"><span class="chat-live-dot"></span> ${state.speechStatus==='requesting'?'Connecting to your microphone…':'Recognizing Armenian speech…'}</p>`:''}
+      `}
+    </div>
+    ${!state.conversationDone&&!answered?`<div class="chat-composer">
+      ${!answered?`<details class="chat-hint"><summary>✦ Need a hint? <span>Show an example phrase</span></summary><div class="chat-hint-body"><strong lang="hy">${step[3]}</strong><small>${escape(step[5])}</small><button class="button" data-action="use-topic-phrase">Use this phrase in chat ↗</button></div></details>`:''}
+      <div class="chat-compose-row">
+        ${t.id==='cafe'?`<button class="button chat-microphone ${recording?'recording':''}" type="button" data-action="${recording?'speech-stop':'speech-start'}" ${busy?'disabled':''} aria-label="${recording?'Stop recording':'Start speaking in Armenian'}" title="${recording?'Stop recording':'Speak Armenian'}">${recording?'■':icon('mic',22)}</button>`:`<span class="chat-microphone chat-mic-unavailable" title="Microphone demo is available at the café">${icon('mic',22)}</span>`}
+        <form class="conversation-form chat-form"><label class="chat-visually-hidden" for="conversation-answer">Type an Armenian message</label><textarea id="conversation-answer" rows="1" maxlength="240" placeholder="${answered?'Continue to the next turn…':'Or type in Armenian…'}" ${answered||busy||recording?'disabled':''} required>${answered?'':escape(state.conversationDraft)}</textarea><button class="button chat-send" type="submit" aria-label="Send typed message" ${answered||busy||recording?'disabled':''}>${icon('arrow',20)}</button></form>
+      </div>
+      <p class="chat-composer-note">${answered?'Use the Solution Card above to continue.':recording?'Recording your answer now…':t.id==='cafe'?'Tap 🎙 to speak · or type your reply':'Typed conversation preview'} <button class="button chat-info" data-action="chat-info" aria-label="How this demo works">ⓘ</button></p>
+    </div>`:''}
+  </div>`;
 }
 export function rewards(state) {
   const daily=state.wallet.earned.includes('daily:'+rewardDay()),invite=state.wallet.earned.includes('invite:demo-friend');

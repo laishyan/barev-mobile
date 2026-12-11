@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="partner.css">
   <link rel="stylesheet" href="city.css">
   <link rel="stylesheet" href="update.css">
+  <link rel="stylesheet" href="conversation-chat.css">
 </head>
 <body>
   <main class="phone" aria-label="Barev Armenian learning app">
@@ -26,6 +27,9 @@
   </main>
   <dialog id="notice"><h2></h2><p></p><button class="primary-button" autofocus>Got it</button></dialog>
   <div id="announcement" role="status" aria-live="polite"></div>
+  <!-- Optional public URL for a separately deployed Node ASR backend.
+       Empty means use this same host. Never put cloud credentials here. -->
+  <script>window.BAREV_ASR_API_BASE = '';</script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

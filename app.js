@@ -8,6 +8,7 @@ import { conversation, rewards, topics, getTopic, topicPassed } from './practice
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
+import { compareRecognition, recordSpeech } from './speech-demo.js';
 
 const container = document.querySelector('#screen-container');
 const nav = document.querySelector('.bottom-nav');
@@ -34,7 +35,7 @@ const state = {
   personalGoal:typeof saved.personalGoal==='string'?saved.personalGoal.slice(0,120):'',
   voiceStyle:saved.voiceStyle==='bright'?'bright':'gentle', voiceRate:saved.voiceRate===.8?.8:1,
   completedTopics:Array.isArray(saved.completedTopics)?saved.completedTopics.filter(id=>topics.some(t=>t.id===id)):[],
-  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationDone:false, conversationReward:false,
+  topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false, speechStatus:'idle', speechResult:null, speechError:'',
   wallet: readWallet(), dailyChallengeOpen: false, inviteOpen: false,
   cafeStep:'listen', cafeAnswer:null, cafePracticed:false, cafeNewReward:false,
   muted: true, hand: false, activeQuest: null,
@@ -50,6 +51,9 @@ let current = 'quests';
 let selectedPlace = null;
 let expandedPlace = false;
 let playStoryOnOpen = false;
+let speechRecorder = null;
+let speechSession = 0;
+let speechAbort = null;
 function changeWallet(message,focusSelector) {
   saveWallet(state.wallet); render();
   if(focusSelector) container.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -147,6 +151,10 @@ function render(focus = false) {
       video.play().catch(()=>{ /* Native play controls remain available if autoplay is blocked. */ });
     }
   }
+  if (current === 'conversation') {
+    const thread = container.querySelector('.chat-thread');
+    if(thread) thread.scrollTop = thread.scrollHeight;
+  }
   if (current === 'room') {
     container.querySelector('#room-message').value = state.roomDraft;
     const messages = container.querySelector('.room-chat-messages');
@@ -179,6 +187,7 @@ function routeFromHash() {
   const [route, query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query || '');
   const next = route==='studio'?'settings':Object.hasOwn(views, route) ? route : 'welcome';
+  if(current==='conversation' && next!=='conversation') clearSpeech();
   if(next==='conversation') {
     const id=getTopic(params.get('topic')).id;
     if(id!==state.topic||current!=='conversation') resetConversation(id);
@@ -194,12 +203,78 @@ function routeFromHash() {
   if (current === 'quests' && params.has('place')) openPlace(params.get('place'), params.get('expanded') === '1');
 }
 function resetConversation(id) {
-  state.topic=getTopic(id).id; state.conversationStep=0; state.conversationDraft=''; state.conversationFeedback=false; state.conversationDone=false; state.conversationReward=false;
+  clearSpeech();
+  state.topic=getTopic(id).id; state.conversationStep=0; state.conversationDraft=''; state.conversationFeedback=false; state.conversationHistory=[]; state.conversationDone=false; state.conversationReward=false;
 }
 function openConversation(id) {
   resetConversation(id);
   if(current==='conversation' && location.hash===`#conversation?topic=${state.topic}`) render(true);
   else go(`conversation?topic=${state.topic}`);
+}
+// Only the café exercise uses real Google ASR. All other dialogue remains authored.
+function clearSpeech() {
+  speechSession++;
+  speechAbort?.abort(); speechAbort = null;
+  if(speechRecorder) { speechRecorder.cancel(); speechRecorder = null; }
+  state.speechStatus='idle'; state.speechResult=null; state.speechError='';
+}
+async function beginSpeech() {
+  if(current!=='conversation' || state.topic!=='cafe' || state.speechStatus!=='idle') return;
+  if(location.hostname.endsWith('github.io') && !window.BAREV_ASR_API_BASE) {
+    state.speechError='The GitHub Pages preview is static. This microphone demo needs a connected Node backend. You can run the project locally or configure a deployed API URL.';
+    render(); return;
+  }
+  const session=++speechSession;
+  state.speechStatus='requesting'; state.speechError=''; state.speechResult=null; render();
+  try {
+    const recorder=await recordSpeech(()=>finishSpeech());
+    if(speechSession!==session || current!=='conversation') { await recorder.cancel(); return; }
+    speechRecorder=recorder; state.speechStatus='recording'; render();
+  } catch(err) {
+    if(speechSession!==session) return;
+    state.speechStatus='idle';
+    state.speechError=err.name==='NotAllowedError'?'Microphone permission was denied. Allow the microphone in your browser and try again.':err.message;
+    render();
+  }
+}
+async function finishSpeech() {
+  if(state.speechStatus!=='recording' || !speechRecorder) return;
+  const session=speechSession;
+  const recorder=speechRecorder; speechRecorder=null;
+  state.speechStatus='analyzing'; state.speechError=''; render();
+  try {
+    const recording=await recorder.stop();
+    if(!recording) throw new Error('No audio was captured.');
+    if(speechSession!==session) return;
+    const controller=new AbortController(); speechAbort=controller;
+    const apiBase=(window.BAREV_ASR_API_BASE || '').replace(/\/$/,'');
+    const response=await fetch(`${apiBase}/api/asr`,{method:'POST',body:recording,headers:{'Content-Type':'audio/wav'},signal:controller.signal});
+    const contentType=response.headers.get('content-type')||'';
+    const data=contentType.includes('application/json')?await response.json():null;
+    if(!response.ok) throw new Error(data?.error||`Speech recognition is unavailable (HTTP ${response.status}). The AI backend may not be running.`);
+    if(!data?.transcript) throw new Error('Google did not recognize clear Armenian speech. Please try again in a quiet place.');
+    if(speechSession!==session) return;
+    const sample=getTopic(state.topic).steps[state.conversationStep][3];
+    state.speechResult={transcript:data.transcript,comparison:compareRecognition(data.transcript,sample)};
+    state.speechStatus='idle'; render();
+    container.querySelector('.speech-result')?.focus({preventScroll:true});
+  } catch(err) {
+    if(speechSession!==session || err.name==='AbortError') return;
+    state.speechStatus='idle';
+    state.speechError=err.message||'The recording could not be transcribed. Please try again.';
+    render();
+  } finally { if(speechSession===session) speechAbort=null; }
+}
+function advanceSpeechDemo() {
+  if(!state.speechResult || state.topic!=='cafe') return;
+  state.conversationHistory.push({text:state.speechResult.transcript,method:'voice'});
+  if(state.conversationStep===0) {
+    state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false;
+    clearSpeech(); render(true);
+  } else {
+    // Completing the demo is not a passing score or pronunciation assessment.
+    clearSpeech(); completeTopic(state.topic); state.conversationDone=true; render(true);
+  }
 }
 function completeTopic(id) {
   if(!state.completedTopics.includes(id)) state.completedTopics.push(id);
@@ -229,6 +304,7 @@ function speak(text, rate = state.voiceRate) {
   speechSynthesis.speak(utterance);
 }
 
+window.addEventListener('pagehide', clearSpeech);
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -311,12 +387,18 @@ document.addEventListener('click', event => {
         state.cafeNewReward=awardCoins(state.wallet,'lesson:cascade-cafe',30,'Cascade Café lesson');
         saveWallet(state.wallet); state.cafeStep='done'; render(true);
         document.querySelector('#announcement').textContent='Café practice complete.'; break;
+    case 'speech-start': beginSpeech(); break;
+    case 'speech-stop': finishSpeech(); break;
+    case 'speech-clear': clearSpeech(); render(); break;
+    case 'speech-next': advanceSpeechDemo(); break;
+    case 'chat-info': notice('About this practice', 'The café microphone uses Google Speech-to-Text when configured. Google recognizes words, not pronunciation or intonation. The café server lines and Solution Cards are prepared examples; this is not a live AI chatbot yet.'); break;
     case 'topic-audio': speak(getTopic(state.topic).steps[state.conversationStep][0]); break;
     case 'use-topic-phrase': state.conversationDraft=getTopic(state.topic).steps[state.conversationStep][3]; render(); container.querySelector('#conversation-answer').focus(); break;
     case 'conversation-next':
       if(!state.conversationFeedback) break;
-      if(state.conversationStep===0) { state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false; render(true); }
-      else { completeTopic(state.topic); state.conversationDone=true; render(true); }
+      state.conversationHistory.push({text:state.conversationDraft,method:'typed'});
+      if(state.conversationStep===0) { clearSpeech(); state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false; render(true); }
+      else { clearSpeech(); completeTopic(state.topic); state.conversationDone=true; render(true); }
       break;
     case 'companion-lesson': openConversation('cafe'); break;
     case 'complete-lesson':
@@ -414,8 +496,8 @@ container.addEventListener('submit',event=>{
   if(event.target.matches('.conversation-form')) {
     event.preventDefault(); const input=event.target.querySelector('textarea');
     if(!input.value.trim()) { input.setCustomValidity('Try a phrase or use the helpful example.'); input.reportValidity(); return; }
-    state.conversationDraft=input.value.trim(); state.conversationFeedback=true; render();
-    container.querySelector('.conversation-feedback').focus(); container.querySelector('.conversation-feedback').scrollIntoView({block:'center',behavior:state.gentleMotion?'instant':'smooth'}); return;
+    clearSpeech(); state.conversationDraft=input.value.trim(); state.conversationFeedback=true; render();
+    container.querySelector('.conversation-feedback')?.focus({preventScroll:true}); return;
   }
   if (event.target.matches('.signup-demo-form')) {
     event.preventDefault();
