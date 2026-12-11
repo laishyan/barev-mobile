@@ -4,7 +4,7 @@ import { creator, storyDemo, storyTemplates } from './creator.js';
 import { roomDirectory, voiceRoom } from './rooms.js';
 import { passport, stampInfo } from './passport.js';
 import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js?v=cafe-voice';
-import { conversation, rewards, topics, getTopic, topicPassed } from './practice.js?v=cafe-voice';
+import { conversation, rewards, topics, getTopic, topicPassed } from './practice.js?v=cafe-voice-2';
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';

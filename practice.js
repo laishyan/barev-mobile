@@ -50,8 +50,11 @@ export function conversation(state) {
   const answered=state.speechResult || state.conversationFeedback;
   const history=state.conversationHistory||[];
   const voice=state.speechResult;
-  const busy=['requesting','analyzing'].includes(state.speechStatus);
+  const requesting=state.speechStatus==='requesting';
+  const preparing=state.speechStatus==='analyzing';
+  const busy=requesting || preparing;
   const recording=state.speechStatus==='recording';
+  const typingDisabled=preparing || recording;
   const voiceEnabled=t.id==='cafe' && state.speechEnabled;
   const transcript=history.map((item,i)=>previousExchange(t,i,item)).join('');
   const completion=`<section class="chat-finish" tabindex="-1"><span>🌿</span><h2>You kept the conversation going!</h2><p>You practiced two turns in Armenian. This demo does not score your pronunciation or conversation skills.</p><strong>${state.conversationReward?'🪙 +30 coins earned':'✓ Practice complete'}</strong><button class="button chat-primary-action" data-topic-room="${t.id}">Explore the ${escape(t.name)} room →</button><button class="button chat-outline-action" data-route="quests">Back to the map</button></section>`;
@@ -67,14 +70,15 @@ export function conversation(state) {
       ${answered?`${replyBubble({text:voice?voice.transcript:state.conversationDraft,audioUrl:voice?.audioUrl})}${practiceSolution(t,idx,voice)}`:''}
       ${state.speechError?`<div class="chat-inline-error" role="alert">${escape(state.speechError)}<button class="button" data-action="speech-clear">Try again</button></div>`:''}
       ${recording?'<p class="chat-activity" role="status"><span class="chat-live-dot"></span> Recording… tap the microphone again to stop (max 15 seconds).</p>':''}
-      ${busy?`<p class="chat-activity" role="status"><span class="chat-live-dot"></span> ${state.speechStatus==='requesting'?'Connecting to your microphone…':'Preparing your voice reply…'}</p>`:''}
+      ${busy?`<p class="chat-activity" role="status"><span class="chat-live-dot"></span> ${requesting?'Waiting for microphone permission…':'Preparing your voice reply…'}</p>`:''}
+      ${requesting?'<button class="button chat-outline-action" data-action="speech-clear">Cancel microphone request</button>':''}
       `}
     </div>
     ${!state.conversationDone&&!answered?`<div class="chat-composer">
       ${!answered?`<details class="chat-hint"><summary>✦ Need a hint? <span>Show an example phrase</span></summary><div class="chat-hint-body"><strong lang="hy">${step[3]}</strong><small>${escape(step[5])}</small><button class="button" data-action="use-topic-phrase">Use this phrase in chat ↗</button></div></details>`:''}
       <div class="chat-compose-row">
         ${voiceEnabled?`<button class="button chat-microphone ${recording?'recording':''}" type="button" data-action="${recording?'speech-stop':'speech-start'}" ${busy?'disabled':''} aria-label="${recording?'Stop recording':'Start speaking in Armenian'}" title="${recording?'Stop recording':'Speak Armenian'}">${recording?'■':icon('mic',22)}</button>`:''}
-        <form class="conversation-form chat-form"><label class="chat-visually-hidden" for="conversation-answer">Type an Armenian message</label><textarea id="conversation-answer" rows="1" maxlength="240" placeholder="${answered?'Continue to the next turn…':'Or type in Armenian…'}" ${answered||busy||recording?'disabled':''} required>${answered?'':escape(state.conversationDraft)}</textarea><button class="button chat-send" type="submit" aria-label="Send typed message" ${answered||busy||recording?'disabled':''}>${icon('arrow',20)}</button></form>
+        <form class="conversation-form chat-form"><label class="chat-visually-hidden" for="conversation-answer">Type an Armenian message</label><textarea id="conversation-answer" rows="1" maxlength="240" placeholder="Or type in Armenian…" ${typingDisabled?'disabled':''} required>${escape(state.conversationDraft)}</textarea><button class="button chat-send" type="submit" aria-label="Send typed message" ${typingDisabled?'disabled':''}>${icon('arrow',20)}</button></form>
       </div>
       <p class="chat-composer-note">${recording?'Recording your answer now…':voiceEnabled?'Record or type your reply':t.id==='cafe'?'Microphone unavailable here. You can type your reply.':'Type your reply in Armenian'} <button class="button chat-info" data-action="chat-info" aria-label="How this demo works">ⓘ</button></p>
       ${voiceEnabled&&state.transcriptionAvailable?`<label class="chat-transcription"><input id="speech-transcription" type="checkbox" ${state.transcribeSpeech?'checked':''} ${busy||recording?'disabled':''}> Try Armenian transcription using your browser’s speech service</label>`:''}

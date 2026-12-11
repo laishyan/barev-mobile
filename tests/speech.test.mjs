@@ -88,6 +88,9 @@ test('links to the café and preserves playback when transcription is unavailabl
   const ready = conversation(state);
   assert.match(ready, /Start speaking in Armenian/);
   assert.match(ready, /Send typed message/);
+  const waiting = conversation({ ...state, speechStatus: 'requesting' });
+  assert.match(waiting, /Cancel microphone request/);
+  assert.doesNotMatch(waiting, /aria-label="Send typed message"\s+disabled/);
   const voice = conversation({
     ...state, speechResult: { audioUrl: 'blob:sample', transcript: '', transcriptionRequested: true },
   });
