@@ -4,11 +4,11 @@ import { creator, storyDemo, storyTemplates } from './creator.js';
 import { roomDirectory, voiceRoom } from './rooms.js';
 import { passport, stampInfo } from './passport.js';
 import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js?v=cafe-voice';
-import { cafeOpening, conversation, evaluateCafeTurn, getTopic, hintForConversation, rewards, topics, topicPassed } from './practice.js?v=cafe-auto-transcription';
+import { cafeOpening, conversation, demoMarks, evaluateCafeTurn, getTopic, hintForConversation, rewards, topics, topicPassed } from './practice.js?v=cafe-voice-review-final';
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
-import { canRecordSpeech, canTranscribeSpeech, recordSpeech } from './speech-demo.js?v=cafe-auto-transcription';
+import { canRecordSpeech, canTranscribeSpeech, recordSpeech } from './speech-demo.js?v=cafe-voice-review-final';
 
 const container = document.querySelector('#screen-container');
 const nav = document.querySelector('.bottom-nav');
@@ -231,6 +231,8 @@ function clearConversationAudio() {
 }
 async function beginSpeech() {
   if(!state.speechEnabled || current!=='conversation' || state.topic!=='cafe' || state.speechStatus!=='idle') return;
+  // If the learner taps the microphone again, replace only the unsubmitted draft.
+  if(state.speechResult) { clearSpeech(); state.conversationDraft=''; }
   const controller = new AbortController();
   speechAbort = controller;
   state.speechStatus='requesting'; state.speechError=''; state.speechResult=null; render();
@@ -278,7 +280,7 @@ function submitCafeReply(text) {
   if(state.conversationDone) return;
   const result = evaluateCafeTurn(state.conversationStep, text, state.cafeOrderKind);
   state.conversationHistory.push(
-    {role:'user',text,audioUrl:state.speechResult?.audioUrl,tip:result.tip},
+    {role:'user',text,audioUrl:state.speechResult?.audioUrl,transcriptSource:state.speechResult?(state.speechResult.transcript?(text===state.speechResult.transcript?'automatic':'edited'):'typed'):null,marks:demoMarks(state.conversationStep,text,result,state.cafeOrderKind)},
     {role:'assistant',text:result.reply,transliteration:result.transliteration,translation:result.translation},
   );
   // The conversation history now owns the recording until the user leaves or restarts.
@@ -420,15 +422,19 @@ document.addEventListener('click', event => {
     case 'chat-info': notice('About this practice', 'The café has prepared replies for coffee, tea, water and juice. You can record and replay your answer. When transcription is supported, your browser may send the recording to its speech service to turn your Armenian reply into text.'); break;
     case 'topic-audio': speak(button.dataset.speechText || getTopic(state.topic).steps[state.conversationStep][0]); break;
     case 'use-topic-phrase': state.conversationDraft=hintForConversation(state); render(); container.querySelector('#conversation-answer')?.focus(); break;
-    case 'tip-toggle': {
-      const index = Number(button.dataset.tipIndex);
-      state.chatTipOpen = state.chatTipOpen===index ? null : index;
-      const triggerClass = button.classList.contains('chat-inline-highlight')?'chat-inline-highlight':'chat-tip-trigger';
+    case 'chat-mark-tip': {
+      const key=button.dataset.tipKey;
+      const thread=container.querySelector('.chat-thread');
+      const previousScroll=thread?.scrollTop||0;
+      state.chatTipOpen=state.chatTipOpen===key?null:key;
       render();
-      container.querySelector(`.${triggerClass}[data-tip-index="${index}"]`)?.focus();
-      container.querySelector('.chat-tip-popover')?.scrollIntoView({block:'nearest'});
+      const nextThread=container.querySelector('.chat-thread');
+      if(nextThread) nextThread.scrollTop=previousScroll;
+      container.querySelector(`[data-action="chat-mark-tip"][data-tip-key="${key}"]`)?.focus({preventScroll:true});
+      container.querySelector('.chat-tip-popover')?.scrollIntoView({block:'nearest',behavior:'auto'});
       break;
     }
+    case 'chat-tip-close': state.chatTipOpen=null; render(); break;
     case 'chat-restart': resetConversation(state.topic); render(true); break;
     case 'conversation-next':
       if(!state.conversationFeedback) break;

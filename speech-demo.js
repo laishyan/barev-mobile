@@ -18,7 +18,13 @@ function beginTranscription(track) {
     recognition.onend = () => resolve(transcript);
     recognition.onerror = () => resolve('');
   });
-  recognition.start(track);
+  // Some browsers accept a live audio track; others only support start().
+  // Fall back gracefully without losing the independently saved recording.
+  try { recognition.start(track); }
+  catch (error) {
+    try { recognition.start(); }
+    catch { throw error; }
+  }
   return {
     cancel() { recognition.abort(); },
     async stop() {
