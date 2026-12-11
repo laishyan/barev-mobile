@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recordSpeech } from '../speech-demo.js';
 import { welcome } from '../onboarding.js';
-import { conversation } from '../practice.js';
+import { cafeOpening, conversation, evaluateCafeTurn, hintForConversation } from '../practice.js';
 import { readWallet } from '../companion.js';
 
 class TestRecorder extends EventTarget {
@@ -96,5 +96,42 @@ test('links to the café and preserves playback when transcription is unavailabl
   });
   assert.match(voice, /<audio controls[^>]*src="blob:sample"/);
   assert.match(voice, /Transcription was unavailable/);
-  assert.match(voice, /Continue chat/);
+  assert.match(voice, /Send typed message/);
+});
+
+test('café drink choices branch, clarify incomplete replies, and finish on the third turn', () => {
+  const cases = [
+    ['Մի սուրճ, խնդրում եմ։', 'coffee', 'Փոքր։', /small/],
+    ['Թեյ, խնդրում եմ։', 'tea', 'Առանց կիտրոնի։', /lemon/],
+    ['Ջո՞ւր ունեք։', 'water', 'Առանց գազի։', /still water/],
+    ['Հյութ, խնդրում եմ։', 'juice', 'Խնձորի։', /apple/],
+  ];
+  for (const [order, kind, preference, followup] of cases) {
+    const first = evaluateCafeTurn(0, order);
+    assert.equal(first.kind, kind);
+    assert.match(first.translation, followup);
+    assert.equal(evaluateCafeTurn(1, 'Բարև։', kind).accepted, false);
+    assert.equal(evaluateCafeTurn(1, preference, kind).accepted, true);
+    assert.equal(evaluateCafeTurn(2, 'Բարև։', kind).accepted, false);
+    assert.equal(evaluateCafeTurn(2, 'Այստեղ։', kind).finished, true);
+    assert.match(evaluateCafeTurn(2, 'Ինձ հետ։', kind).translation, /ready in a few minutes/);
+    const hint = hintForConversation({topic:'cafe',conversationStep:1,cafeOrderKind:kind});
+    assert.equal(evaluateCafeTurn(1, hint, kind).accepted, true);
+  }
+  assert.equal(evaluateCafeTurn(0, 'Սուրճ կամ թեյ։').accepted, false);
+});
+
+test('café renders optional wording tips and keeps prior voice replies playable', () => {
+  const wallet = readWallet();
+  const text = 'Ես սուրճ ուզում եմ։ <script>';
+  const { tip } = evaluateCafeTurn(0, text);
+  assert.equal(tip.kind, 'style');
+  const thread = conversation({
+    wallet, topic:'cafe', conversationStep:1, cafeOrderKind:'coffee', speechEnabled:true,
+    conversationHistory:[cafeOpening,{role:'user',text,audioUrl:'blob:sample',tip}],chatTipOpen:1,
+  });
+  assert.match(thread, /2 \/ 3/);
+  assert.match(thread, /Phrasing suggestion/);
+  assert.match(thread, /<audio controls[^>]*src="blob:sample"/);
+  assert.match(thread, /&lt;script&gt;/);
 });

@@ -4,7 +4,7 @@ import { creator, storyDemo, storyTemplates } from './creator.js';
 import { roomDirectory, voiceRoom } from './rooms.js';
 import { passport, stampInfo } from './passport.js';
 import { welcome, signin, signup, assessment, verification, purpose, goals, knowledgeCards } from './onboarding.js?v=cafe-voice';
-import { conversation, rewards, topics, getTopic, topicPassed } from './practice.js?v=cafe-voice-2';
+import { cafeOpening, conversation, evaluateCafeTurn, getTopic, hintForConversation, rewards, topics, topicPassed } from './practice.js?v=cafe-branches';
 import { settings } from './settings.js';
 import { companion, companionMini, readWallet, saveWallet, equipItem, wardrobeItems, awardCoins, purchaseItem, rewardDay } from './companion.js';
 import { yerevan, cascadeCafe, cafePhrase } from './city.js';
@@ -36,6 +36,7 @@ const state = {
   voiceStyle:saved.voiceStyle==='bright'?'bright':'gentle', voiceRate:saved.voiceRate===.8?.8:1,
   completedTopics:Array.isArray(saved.completedTopics)?saved.completedTopics.filter(id=>topics.some(t=>t.id===id)):[],
   topic:'cafe', roomTopic:'cafe', conversationStep:0, conversationDraft:'', conversationFeedback:false, conversationHistory:[], conversationDone:false, conversationReward:false,
+  cafeOrderKind:null, chatTipOpen:null,
   speechEnabled:canRecordSpeech(), transcriptionAvailable:canTranscribeSpeech(), transcribeSpeech:false,
   speechStatus:'idle', speechResult:null, speechError:'',
   wallet: readWallet(), dailyChallengeOpen: false, inviteOpen: false,
@@ -206,6 +207,9 @@ function routeFromHash() {
 function resetConversation(id) {
   clearConversationAudio();
   state.topic=getTopic(id).id; state.conversationStep=0; state.conversationDraft=''; state.conversationFeedback=false; state.conversationHistory=[]; state.conversationDone=false; state.conversationReward=false;
+  state.cafeOrderKind = null;
+  state.chatTipOpen = null;
+  if(state.topic==='cafe') state.conversationHistory.push(cafeOpening);
 }
 function openConversation(id) {
   resetConversation(id);
@@ -260,8 +264,9 @@ async function finishSpeech() {
     if(signal.aborted) return;
     if(!audio.size) throw new Error('No audio was captured. Try speaking for a moment before stopping.');
     state.speechResult={audioUrl:URL.createObjectURL(audio),transcript,transcriptionRequested};
+    if(transcript) state.conversationDraft = transcript.slice(0,240);
     state.speechStatus='idle'; render();
-    container.querySelector('.speech-result')?.focus({preventScroll:true});
+    container.querySelector('#conversation-answer')?.focus({preventScroll:true});
   } catch(err) {
     if(signal.aborted) return;
     state.speechStatus='idle';
@@ -271,17 +276,26 @@ async function finishSpeech() {
     if(!signal.aborted) { speechAbort=null; speechRecorder=null; }
   }
 }
-function advanceSpeechDemo() {
-  if(!state.speechResult || state.topic!=='cafe') return;
-  state.conversationHistory.push({text:state.speechResult.transcript,audioUrl:state.speechResult.audioUrl});
-  state.speechResult=null;
-  if(state.conversationStep===0) {
-    state.conversationStep=1; state.conversationDraft=''; state.conversationFeedback=false;
-    clearSpeech(); render(true);
-  } else {
-    // Completing the demo is not a passing score or pronunciation assessment.
-    clearSpeech(); completeTopic(state.topic); state.conversationDone=true; render(true);
+function submitCafeReply(text) {
+  if(state.conversationDone) return;
+  const result = evaluateCafeTurn(state.conversationStep, text, state.cafeOrderKind);
+  state.conversationHistory.push(
+    {role:'user',text,audioUrl:state.speechResult?.audioUrl,tip:result.tip},
+    {role:'assistant',text:result.reply,transliteration:result.transliteration,translation:result.translation},
+  );
+  // The conversation history now owns the recording until the user leaves or restarts.
+  state.speechResult = null;
+  clearSpeech();
+  state.conversationDraft = '';
+  state.chatTipOpen = null;
+  if(result.kind) state.cafeOrderKind = result.kind;
+  if(result.accepted) state.conversationStep++;
+  if(result.finished) {
+    completeTopic(state.topic);
+    state.conversationDone = true;
   }
+  render();
+  container.querySelector(state.conversationDone?'.chat-finish':'#conversation-answer')?.focus({preventScroll:true});
 }
 function completeTopic(id) {
   if(!state.completedTopics.includes(id)) state.completedTopics.push(id);
@@ -405,10 +419,19 @@ document.addEventListener('click', event => {
       clearSpeech(); render();
       container.querySelector('[data-action="speech-start"]')?.focus({preventScroll:true});
       break;
-    case 'speech-next': advanceSpeechDemo(); break;
-    case 'chat-info': notice('About this practice', 'Record and play back your answer in this tab. If you turn on transcription, your browser may send audio to its speech service. The café replies and Solution Cards are guided examples.'); break;
-    case 'topic-audio': speak(getTopic(state.topic).steps[state.conversationStep][0]); break;
-    case 'use-topic-phrase': state.conversationDraft=getTopic(state.topic).steps[state.conversationStep][3]; render(); container.querySelector('#conversation-answer').focus(); break;
+    case 'chat-info': notice('About this practice', 'The café has prepared replies for coffee, tea, water and juice. Its wording tips cover a few expressions. You can record and replay your answer. If you turn on transcription, your browser may send audio to its speech service.'); break;
+    case 'topic-audio': speak(button.dataset.speechText || getTopic(state.topic).steps[state.conversationStep][0]); break;
+    case 'use-topic-phrase': state.conversationDraft=hintForConversation(state); render(); container.querySelector('#conversation-answer')?.focus(); break;
+    case 'tip-toggle': {
+      const index = Number(button.dataset.tipIndex);
+      state.chatTipOpen = state.chatTipOpen===index ? null : index;
+      const triggerClass = button.classList.contains('chat-inline-highlight')?'chat-inline-highlight':'chat-tip-trigger';
+      render();
+      container.querySelector(`.${triggerClass}[data-tip-index="${index}"]`)?.focus();
+      container.querySelector('.chat-tip-popover')?.scrollIntoView({block:'nearest'});
+      break;
+    }
+    case 'chat-restart': resetConversation(state.topic); render(true); break;
     case 'conversation-next':
       if(!state.conversationFeedback) break;
       state.conversationHistory.push({text:state.conversationDraft});
@@ -511,6 +534,7 @@ container.addEventListener('submit',event=>{
   if(event.target.matches('.conversation-form')) {
     event.preventDefault(); const input=event.target.querySelector('textarea');
     if(!input.value.trim()) { input.setCustomValidity('Try a phrase or use the helpful example.'); input.reportValidity(); return; }
+    if(state.topic==='cafe') { submitCafeReply(input.value.trim().slice(0,240)); return; }
     clearSpeech(); state.conversationDraft=input.value.trim(); state.conversationFeedback=true; render();
     container.querySelector('.conversation-feedback')?.focus({preventScroll:true}); return;
   }
